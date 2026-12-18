@@ -289,20 +289,60 @@
     font-weight:700;font-size:15.5px;color:#2A2118;
   }
   .inv-summary-row .num{font-family:'IBM Plex Mono',monospace;}
-  .inv-payment-row{
-    display:flex;justify-content:flex-end;align-items:center;
-    margin-top:18px;
+  /* ===== KARTU METODE PEMBAYARAN (invoice) ===== */
+  .inv-payment-row{margin-top:18px;}
+  .pay-card{
+    display:flex;border:1px solid #E6D8B5;border-radius:8px;background:#F8F3E8;overflow:hidden;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;
   }
-  .inv-payment{
-    min-width:270px;display:flex;justify-content:space-between;align-items:center;
-    padding:10px 13px;background:#F8F3E8;border:1px solid #E6D8B5;border-radius:6px;
-    font-size:11.5px;color:#5c5648;
+  .pay-accent{width:6px;flex:none;background:linear-gradient(180deg,#D8A23A 0%,#B87916 100%);}
+  .pay-body{flex:1;min-width:0;padding:11px 16px 13px;}
+  .pay-head{
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    padding-bottom:8px;margin-bottom:10px;border-bottom:1px dashed #DCC992;
   }
-  .inv-payment .label{
-    font-size:10px;text-transform:uppercase;letter-spacing:.55px;
-    color:#B87916;font-weight:700;
+  .pay-label{font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:#B87916;font-weight:700;}
+  .pay-chip{
+    font-size:9.5px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;
+    background:#2A2118;color:#F8F3E8;padding:3px 10px;border-radius:999px;white-space:nowrap;
   }
-  .inv-payment .method{font-weight:600;color:#2A2118;}
+  .pay-grid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 26px;align-items:start;}
+  .pay-k{display:block;font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;color:#8A7F6C;font-weight:600;margin-bottom:3px;}
+  .pay-bank{font-family:'Fraunces',serif;font-weight:600;font-size:16px;line-height:26px;color:#2A2118;text-transform:uppercase;}
+  .pay-acc{
+    font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:18px;line-height:26px;
+    letter-spacing:1.4px;color:#2A2118;word-break:break-all;
+  }
+  .pay-name{font-weight:700;font-size:13px;line-height:26px;color:#2A2118;text-transform:uppercase;text-align:right;max-width:210px;}
+  .pay-col.right{text-align:right;}
+  .pay-empty{color:#B5AB98;font-weight:500;}
+  .pay-cash{align-items:center;}
+  .pay-cash .pay-body{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;}
+  .pay-cash-val{font-weight:700;font-size:13px;color:#2A2118;}
+
+  /* ===== FORM: rekening tujuan ===== */
+  .rek-box{
+    margin:2px 0 4px;padding:14px 16px 12px;border:1px dashed var(--line-strong);border-radius:8px;
+    background:linear-gradient(180deg,#F6F0DC,#F1EAD1);
+    animation:riseIn .35s cubic-bezier(.2,.8,.25,1) both;
+  }
+  .rek-box[hidden]{display:none;}
+  .rek-head{display:flex;align-items:center;gap:11px;margin-bottom:12px;}
+  .rek-icon{
+    width:34px;height:34px;flex:none;border-radius:8px;background:var(--olive);color:#fff;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .rek-title{font-family:'Fraunces',serif;font-weight:600;font-size:14.5px;color:var(--olive-dark);margin:0;}
+  .rek-desc{font-size:11.5px;opacity:.6;margin:1px 0 0;}
+  .rek-box input.mono{font-family:'IBM Plex Mono',monospace;letter-spacing:.8px;}
+  .rek-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .btn-rek{
+    font-family:'Inter',sans-serif;font-size:12px;font-weight:600;cursor:pointer;
+    color:var(--olive-dark);background:#fff;border:1px solid var(--olive);border-radius:5px;padding:6px 12px;
+    transition:background .15s,color .15s;
+  }
+  .btn-rek:hover{background:var(--olive);color:#fff;}
+  .rek-hint{font-size:11.5px;opacity:.55;}
 
   .inv-note-block{margin-top:20px;font-size:11.5px;color:#5c5648;}
   .inv-note-block .lbl{
@@ -359,12 +399,6 @@
   }
 </style>
 
-<style id="payment-method-fix">
-  .inv-payment-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:10px;flex-wrap:wrap;}
-  .inv-payment{width:100%;min-width:0;}
-  .inv-payment .method{display:block;width:100%;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;word-break:normal;line-height:1.5;}
-  @media print{.inv-payment .method{white-space:normal;overflow:visible;overflow-wrap:anywhere;}}
-</style>
 </head>
 <body>
 
@@ -408,9 +442,35 @@
           <div><label>Metode pembayaran</label>
             <select id="fMetode">
               <option value="Cash">Cash</option>
-              <option value="Transfer Bank Mandiri">Transfer — Bank Mandiri</option>
+              <option value="Transfer">Transfer</option>
             </select>
           </div>
+        </div>
+
+        <div class="rek-box" id="rekeningBox" hidden>
+          <div class="rek-head">
+            <span class="rek-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 15h4"/></svg>
+            </span>
+            <div>
+              <p class="rek-title">Rekening tujuan transfer</p>
+              <p class="rek-desc">Tampil di invoice. Bisa diubah kapan saja.</p>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div><label for="fBank">Nama bank / e-wallet</label><input type="text" id="fBank" list="bankList" placeholder="Contoh: Mandiri" autocomplete="off"></div>
+            <div><label for="fRekNo">Nomor rekening</label><input type="text" id="fRekNo" class="mono" placeholder="Contoh: 1300024837554" autocomplete="off"></div>
+            <div class="field-full"><label for="fRekNama">Atas nama</label><input type="text" id="fRekNama" placeholder="Nama pemilik rekening" autocomplete="off"></div>
+          </div>
+          <div class="rek-actions">
+            <button type="button" class="btn-rek" id="btnSaveRek">Simpan sebagai default</button>
+            <span class="rek-hint">Dipakai otomatis untuk invoice baru.</span>
+          </div>
+          <datalist id="bankList">
+            <option value="Mandiri"><option value="BCA"><option value="BRI"><option value="BNI"><option value="BSI">
+            <option value="CIMB Niaga"><option value="Permata"><option value="Bank Jago"><option value="SeaBank">
+            <option value="DANA"><option value="OVO"><option value="GoPay"><option value="ShopeePay">
+          </datalist>
         </div>
 
         <hr class="section-divider">
@@ -502,12 +562,7 @@
               </div>
             </div>
 
-            <div class="inv-payment-row">
-              <div class="inv-payment">
-                <span class="label">Metode pembayaran</span>
-                <span class="method" id="pMetode">Cash</span>
-              </div>
-            </div>
+            <div class="inv-payment-row" id="pPayment"></div>
 
 <div class="inv-note-block" id="pCatatanWrap">
               <p class="lbl">Catatan</p>
@@ -674,8 +729,43 @@ document.getElementById('itemRows').addEventListener('change', handleItemFieldCh
 document.getElementById('btnAddItem').addEventListener('click', ()=>addItem());
 window.removeItem = removeItem;
 
+/* ---------- REKENING DEFAULT (metode transfer) ---------- */
+const REK_KEY = 'ibadilah_rekening_default';
+const REK_FALLBACK = { bank:'Mandiri', nomor:'1300024837554', nama:'AHMAD ABDILAH' };
+function loadRekDefault(){
+  try{
+    const raw = localStorage.getItem(REK_KEY);
+    if(raw){
+      const p = JSON.parse(raw);
+      if(p && typeof p === 'object') return { ...REK_FALLBACK, ...p };
+    }
+  }catch(e){ console.warn('Rekening default tidak terbaca.', e); }
+  return { ...REK_FALLBACK };
+}
+function setRekForm(r){
+  r = r || {};
+  document.getElementById('fBank').value = r.bank || '';
+  document.getElementById('fRekNo').value = r.nomor || '';
+  document.getElementById('fRekNama').value = r.nama || '';
+}
+document.getElementById('btnSaveRek').addEventListener('click', ()=>{
+  const r = {
+    bank: document.getElementById('fBank').value.trim(),
+    nomor: document.getElementById('fRekNo').value.trim(),
+    nama: document.getElementById('fRekNama').value.trim()
+  };
+  if(!r.nomor){ showToast('Isi nomor rekening terlebih dahulu.'); return; }
+  try{
+    localStorage.setItem(REK_KEY, JSON.stringify(r));
+    showToast('Rekening disimpan sebagai default.');
+  }catch(e){
+    console.error(e);
+    showToast('Gagal menyimpan rekening.');
+  }
+});
+
 /* ---------- FORM -> PREVIEW ---------- */
-const formIds = ['fNomor','fTanggal','fStatus','fMetode','bNama','bPic','bAlamat','bKontak','sNama','sAlamat','sKontak','fDiskon','fBiayaLain','fCatatan'];
+const formIds = ['fNomor','fTanggal','fStatus','fMetode','fBank','fRekNo','fRekNama','bNama','bPic','bAlamat','bKontak','sNama','sAlamat','sKontak','fDiskon','fBiayaLain','fCatatan'];
 formIds.forEach(id=>{
   document.getElementById(id).addEventListener('input', renderPreview);
   document.getElementById(id).addEventListener('change', renderPreview);
@@ -687,6 +777,11 @@ function getFormData(){
     tanggal: document.getElementById('fTanggal').value,
     status: document.getElementById('fStatus').value,
     metode: document.getElementById('fMetode').value.trim(),
+    rekening: {
+      bank: document.getElementById('fBank').value.trim(),
+      nomor: document.getElementById('fRekNo').value.trim(),
+      nama: document.getElementById('fRekNama').value.trim()
+    },
     pembeli: {
       nama: document.getElementById('bNama').value.trim(),
       pic: document.getElementById('bPic').value.trim(),
@@ -736,10 +831,35 @@ function renderPreview(){
   document.getElementById('pBiayaLain').textContent = fmtRp(d.biayaLain);
   document.getElementById('pTotal').textContent = fmtRp(total);
   const metode = d.metode || 'Cash';
-  if(metode === 'Transfer Bank Mandiri') {
-    document.getElementById('pMetode').textContent = 'Transfer — Bank Mandiri | No. Rek 1300024837554 - AHMAD ABDILAH';
+  document.getElementById('rekeningBox').hidden = (metode !== 'Transfer');
+  const payEl = document.getElementById('pPayment');
+  if(metode === 'Transfer'){
+    const r = d.rekening || {};
+    const val = (v, cls) => v ? escapeHtml(v) : '<span class="pay-empty">—</span>';
+    payEl.innerHTML = `
+      <div class="pay-card">
+        <div class="pay-accent"></div>
+        <div class="pay-body">
+          <div class="pay-head">
+            <span class="pay-label">Metode pembayaran</span>
+            <span class="pay-chip">Transfer</span>
+          </div>
+          <div class="pay-grid">
+            <div class="pay-col"><span class="pay-k">Bank</span><div class="pay-bank">${val(r.bank)}</div></div>
+            <div class="pay-col"><span class="pay-k">Nomor rekening</span><div class="pay-acc">${val(r.nomor)}</div></div>
+            <div class="pay-col right"><span class="pay-k">Atas nama</span><div class="pay-name">${val(r.nama)}</div></div>
+          </div>
+        </div>
+      </div>`;
   } else {
-    document.getElementById('pMetode').textContent = metode;
+    payEl.innerHTML = `
+      <div class="pay-card pay-cash">
+        <div class="pay-accent"></div>
+        <div class="pay-body">
+          <span class="pay-label">Metode pembayaran</span>
+          <span class="pay-cash-val">${escapeHtml(metode)}</span>
+        </div>
+      </div>`;
   }
 
   const noteWrap = document.getElementById('pCatatanWrap');
@@ -771,6 +891,7 @@ function resetForm(){
   document.getElementById('fTanggal').value = todayStr();
   document.getElementById('fStatus').value = 'belum';
   document.getElementById('fMetode').value = 'Cash';
+  setRekForm(loadRekDefault());
   document.getElementById('bNama').value = 'Ibadilah Coffee';
   document.getElementById('bPic').value = '';
   document.getElementById('bAlamat').value = 'Jl. Kp. Batureok, Cimaung, Kec. Cimaung, Kabupaten Bandung, Jawa Barat 40374';
@@ -793,7 +914,9 @@ function loadInvoiceToForm(id){
   document.getElementById('fNomor').value = inv.nomor;
   document.getElementById('fTanggal').value = inv.tanggal;
   document.getElementById('fStatus').value = inv.status;
-  document.getElementById('fMetode').value = inv.metode;
+  const isTransfer = /^transfer/i.test(inv.metode || '');
+  document.getElementById('fMetode').value = isTransfer ? 'Transfer' : 'Cash';
+  setRekForm(inv.rekening || (isTransfer ? REK_FALLBACK : loadRekDefault()));
   document.getElementById('bNama').value = inv.pembeli.nama;
   document.getElementById('bPic').value = inv.pembeli.pic || '';
   document.getElementById('bAlamat').value = inv.pembeli.alamat;
@@ -829,7 +952,7 @@ async function saveInvoice(){
   if(d.items.length===0 || d.items.every(it=>!it.nama)){ showToast('Tambahkan minimal satu barang.'); return; }
   const record = {
     id: currentId || uid(),
-    nomor: d.nomor, tanggal: d.tanggal, status: d.status, metode: d.metode,
+    nomor: d.nomor, tanggal: d.tanggal, status: d.status, metode: d.metode, rekening: d.rekening,
     pembeli: d.pembeli, supplier: d.supplier,
     diskon: d.diskon, biayaLain: d.biayaLain, catatan: d.catatan,
     items: d.items, total: d.total, savedAt: new Date().toISOString()
