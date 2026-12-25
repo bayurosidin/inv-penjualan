@@ -1105,8 +1105,8 @@ function buatStruk(d, W){
   if(d.metode==='Transfer') o += bungkus([d.rekening.bank, d.rekening.nomor, 'a.n. '+d.rekening.nama].join('\n'));
   if(d.catatan) o += garis + bungkus('Catatan: '+d.catatan);
   const link = linkBayar(d);
-  if(link && d.sisa>0){
-    o += garis + tengah + 'Scan untuk membayar\n' + tebal + fmtRp(d.sisa) + biasa + '\n' + qrRaster(link, W===32?384:480) + kiri;
+  if(link){
+    o += garis + tengah + (d.sisa>0 ? 'Scan untuk invoice & bayar\n' + tebal + fmtRp(d.sisa) + biasa : 'Scan untuk lihat invoice') + '\n' + qrRaster(link, W===32?384:480) + kiri;
   }
   return o + garis + tengah + 'Terima kasih\n' + kiri + '\x1Bd\x04';
 }
@@ -1160,7 +1160,7 @@ kertas.addEventListener('change', ()=>{ try{ localStorage.setItem('ibadilah_kert
 document.getElementById('btnRawbt').addEventListener('click', ()=>{
   const d = renderPreview();
   if(!d.items.some(i=>i.nama)){ showToast('Tambahkan minimal satu barang.'); return; }
-  if(d.sisa>0 && !linkBayar(d) && !confirm('QR pembayaran hanya muncul jika web ini dibuka dari hosting. Cetak tanpa QR?')) return;
+  if(!linkBayar(d) && !confirm('QR hanya muncul jika web ini dibuka dari hosting. Cetak tanpa QR?')) return;
   const struk = buatStruk(d, +kertas.value);
   if(/Android/i.test(navigator.userAgent)){
     location.href = 'intent:base64,' + btoa(struk) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
@@ -1173,7 +1173,7 @@ document.getElementById('btnRawbt').addEventListener('click', ()=>{
 const QRIS_KEY='ibadilah_qris';
 // QR dikirim sebagai gambar raster (GS v 0)
 function qrRaster(data, maxDot){
-  const qr=qrcode(0,'M'); qr.addData(data); qr.make();
+  const qr=qrcode(0,'L'); qr.addData(data); qr.make();
   const n=qr.getModuleCount()+8, k=Math.floor(maxDot/n), lebar=Math.ceil(n*k/8), tinggi=n*k;
   let o='\x1Dv0\x00'+String.fromCharCode(lebar&255, lebar>>8, tinggi&255, tinggi>>8);
   for(let y=0;y<tinggi;y++) for(let b=0;b<lebar;b++){
@@ -1190,7 +1190,12 @@ function qrRaster(data, maxDot){
 function linkBayar(d){
   if(!/^https?:$/.test(location.protocol)) return '';
   const u=new URL('bayar.html', location.href);
-  u.hash=new URLSearchParams({no:d.nomor, total:Math.round(d.sisa)}).toString();
+  // Data invoice ikut di link; rincian barang dilepas jika QR jadi terlalu padat
+  const data=[d.tanggal, d.supplier.nama, d.items.filter(x=>x.nama).map(x=>[x.nama,x.jumlah,x.satuan,x.harga]), d.diskon, d.biayaLain, d.dibayar, d.status];
+  const kode=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(data)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const p={no:d.nomor, total:Math.round(d.sisa)};
+  u.hash=new URLSearchParams({...p, d:kode}).toString();
+  if(u.href.length>900) u.hash=new URLSearchParams(p).toString();
   return u.href;
 }
 
