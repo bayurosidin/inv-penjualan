@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
@@ -392,10 +394,12 @@
     font-size:11.5px;color:var(--ink);opacity:0.45;text-align:center;}
 
   @page{ size:A4; margin:8mm; }
+  #printArea{position:absolute;left:-9999px;top:0;width:720px;}
   @media print{
-    body *{visibility:hidden;}
-    #invoicePreview, #invoicePreview *{visibility:visible;}
-    #invoicePreview{position:absolute;top:0;left:0;box-shadow:none;border-top:6px solid var(--olive);margin:0;max-width:none;width:100%;transform-origin:top left;}
+    body{background:#fff;padding:0;min-height:0;}
+    body>*:not(#printArea){display:none!important;}
+    #printArea{position:static;width:100%;}
+    #printArea #invoicePreview{box-shadow:none;margin:0;max-width:none;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   }
 </style>
 
@@ -421,6 +425,10 @@
     <button class="btn secondary" id="btnPrint">Cetak</button>
     <button class="btn secondary" id="btnSave">Simpan invoice</button>
     <button class="btn secondary" id="btnNew">Invoice baru</button>
+    <button class="btn rust" id="btnRawbt">Cetak struk (RawBT)</button>
+    <select id="fKertas" aria-label="Lebar kertas struk" style="width:auto"><option value="32">Kertas 58 mm</option><option value="48">Kertas 80 mm</option></select>
+    <button class="btn secondary" id="btnQris">Pasang QRIS</button>
+    <input type="file" id="fQris" accept="image/*" hidden>
   </div>
 
   <div class="grid-layout">
@@ -447,6 +455,7 @@
           </div>
         </div>
 
+        <div id="dpBox" style="margin-bottom:12px" hidden><label for="fDibayar">Sudah dibayar (Rp)</label><input type="number" id="fDibayar" min="0" step="1000" value="0"></div>
         <div class="rek-box" id="rekeningBox" hidden>
           <div class="rek-head">
             <span class="rek-icon">
@@ -505,6 +514,11 @@
         <p class="panel-title">Riwayat invoice</p>
         <p class="panel-desc">Klik salah satu untuk membuka kembali.</p>
         <div id="historyList"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button type="button" class="btn secondary small" id="btnExport">Unduh backup</button>
+          <button type="button" class="btn secondary small" id="btnImport">Pulihkan backup</button>
+          <input type="file" id="fImport" accept=".json" hidden>
+        </div>
       </div>
     </div>
 
@@ -562,6 +576,7 @@
               </div>
             </div>
 
+            <div id="pStatus" style="margin-top:14px;text-align:right"></div>
             <div class="inv-payment-row" id="pPayment"></div>
 
 <div class="inv-note-block" id="pCatatanWrap">
@@ -595,7 +610,7 @@
   </div>
 </main>
 
-<footer>Invoice tersimpan otomatis di perangkat ini &middot; Ibadilah Coffee</footer>
+<footer>Draf tersimpan otomatis; klik Simpan invoice untuk masuk riwayat &middot; Ibadilah Coffee</footer>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -613,7 +628,9 @@ function fmtDate(d){
   if(isNaN(dt)) return d;
   return dt.toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'});
 }
-function todayStr(){ return new Date().toISOString().slice(0,10); }
+function todayStr(){ const d=new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+const DRAFT_KEY='ibadilah_draft';
+let dirty=false, ready=false;
 function escapeHtml(str){
   if(str===undefined||str===null) return '';
   return String(str).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -641,9 +658,11 @@ function loadInvoices(){
 function persistInvoices(){
   try{
     localStorage.setItem(STORAGE_KEY, JSON.stringify(INVOICES));
+    return true;
   }catch(e){
     console.error('Gagal menyimpan invoice', e);
     showToast('Gagal menyimpan, coba lagi.');
+    return false;
   }
 }
 
@@ -675,11 +694,13 @@ const KATEGORI_BARANG = [
 ];
 
 function addItem(prefill){
+  dirty=true;
   itemsState.push(prefill || { nama:'', jumlah:1, satuan:'kg', harga:0 });
   renderItemRows();
   renderPreview();
 }
 function removeItem(idx){
+  dirty=true;
   itemsState.splice(idx,1);
   renderItemRows();
   renderPreview();
@@ -719,6 +740,7 @@ function handleItemFieldChange(e){
   if(!field) return;
   let val = e.target.value;
   if(field==='jumlah' || field==='harga') val = parseFloat(val)||0;
+  dirty=true;
   itemsState[idx][field] = val;
   const subEl = row.querySelector('[data-label="Subtotal"] input');
   if(subEl) subEl.value = fmtRp(itemsState[idx].jumlah * itemsState[idx].harga);
@@ -765,10 +787,11 @@ document.getElementById('btnSaveRek').addEventListener('click', ()=>{
 });
 
 /* ---------- FORM -> PREVIEW ---------- */
-const formIds = ['fNomor','fTanggal','fStatus','fMetode','fBank','fRekNo','fRekNama','bNama','bPic','bAlamat','bKontak','sNama','sAlamat','sKontak','fDiskon','fBiayaLain','fCatatan'];
+function userEdit(){ dirty=true; renderPreview(); }
+const formIds = ['fNomor','fTanggal','fStatus','fMetode','fBank','fRekNo','fRekNama','bNama','bPic','bAlamat','bKontak','sNama','sAlamat','sKontak','fDiskon','fBiayaLain','fCatatan','fDibayar'];
 formIds.forEach(id=>{
-  document.getElementById(id).addEventListener('input', renderPreview);
-  document.getElementById(id).addEventListener('change', renderPreview);
+  document.getElementById(id).addEventListener('input', userEdit);
+  document.getElementById(id).addEventListener('change', userEdit);
 });
 
 function getFormData(){
@@ -796,7 +819,8 @@ function getFormData(){
     diskon: parseFloat(document.getElementById('fDiskon').value)||0,
     biayaLain: parseFloat(document.getElementById('fBiayaLain').value)||0,
     catatan: document.getElementById('fCatatan').value.trim(),
-    items: itemsState.map(i=>({...i}))
+    items: itemsState.map(i=>({...i})),
+    dibayar: parseFloat(document.getElementById('fDibayar').value)||0
   };
 }
 
@@ -873,20 +897,33 @@ function renderPreview(){
   document.getElementById('pSignSupplier').textContent = d.supplier.nama || 'Pelanggan';
   document.getElementById('pSignBeli').textContent = 'IBADILAH COFFEE';
 
-  return { ...d, subtotal, total };
+  document.getElementById('dpBox').hidden = d.status!=='sebagian';
+  const b = bayar(d.status, d.dibayar, total);
+  document.getElementById('pStatus').innerHTML = `<span class="pill ${d.status}">${LABEL[d.status]}</span>` +
+    (d.status==='sebagian' ? `<div style="font-size:12.5px;margin-top:6px">Dibayar ${fmtRp(b.dibayar)}<br><b>Sisa ${fmtRp(b.sisa)}</b></div>` : '');
+  if(ready){ try{ localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...d, id:currentId, dirty })); }catch(e){} }
+  return { ...d, subtotal, total, ...b };
+}
+
+const LABEL={ belum:'Belum lunas', sebagian:'Lunas sebagian', lunas:'Lunas' };
+function bayar(status, dp, total){
+  const dibayar = status==='lunas' ? total : status==='sebagian' ? Math.min(Math.max(dp,0), total) : 0;
+  return { dibayar, sisa: total-dibayar };
 }
 
 /* ---------- INVOICE NUMBER ---------- */
 function suggestInvoiceNumber(){
   const d = new Date();
   const ymd = d.getFullYear().toString() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0');
-  const todayCount = INVOICES.filter(inv => inv.nomor && inv.nomor.includes(ymd)).length + 1;
-  return 'INV-SO-' + ymd + '-' + String(todayCount).padStart(3,'0');
+  const last = Math.max(0, ...INVOICES.filter(i=>String(i.nomor).includes(ymd)).map(i=>parseInt(String(i.nomor).split('-').pop(),10)||0));
+  return 'INV-SO-' + ymd + '-' + String(last+1).padStart(3,'0');
 }
 
 /* ---------- NEW / LOAD / SAVE / DELETE ---------- */
 function resetForm(){
   currentId = null;
+  dirty = false;
+  document.getElementById('fDibayar').value = 0;
   document.getElementById('fNomor').value = suggestInvoiceNumber();
   document.getElementById('fTanggal').value = todayStr();
   document.getElementById('fStatus').value = 'belum';
@@ -907,10 +944,19 @@ function resetForm(){
   renderPreview();
 }
 
+function bolehBuang(){ return !dirty || confirm('Perubahan belum disimpan ke riwayat. Lanjutkan dan buang perubahan?'); }
 function loadInvoiceToForm(id){
   const inv = INVOICES.find(i=>i.id===id);
-  if(!inv) return;
+  if(!inv || !bolehBuang()) return;
+  fillForm(inv);
+  dirty = false;
+  renderPreview();
+  showToast('Invoice ' + inv.nomor + ' dimuat.');
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function fillForm(inv){
   currentId = inv.id;
+  document.getElementById('fDibayar').value = inv.dibayar || 0;
   document.getElementById('fNomor').value = inv.nomor;
   document.getElementById('fTanggal').value = inv.tanggal;
   document.getElementById('fStatus').value = inv.status;
@@ -930,8 +976,6 @@ function loadInvoiceToForm(id){
   itemsState = inv.items.map(i=>({...i}));
   renderItemRows();
   renderPreview();
-  showToast('Invoice ' + inv.nomor + ' dimuat.');
-  window.scrollTo({top:0, behavior:'smooth'});
 }
 window.loadInvoiceToForm = loadInvoiceToForm;
 
@@ -955,17 +999,21 @@ async function saveInvoice(){
     nomor: d.nomor, tanggal: d.tanggal, status: d.status, metode: d.metode, rekening: d.rekening,
     pembeli: d.pembeli, supplier: d.supplier,
     diskon: d.diskon, biayaLain: d.biayaLain, catatan: d.catatan,
-    items: d.items, total: d.total, savedAt: new Date().toISOString()
+    items: d.items, dibayar: d.dibayar, total: d.total, savedAt: new Date().toISOString()
   };
+  if(INVOICES.some(i=>i.id!==record.id && i.nomor===record.nomor)){ showToast('Nomor invoice sudah dipakai. Ganti nomornya.'); return; }
+  const sebelum = INVOICES.slice();
   const existingIdx = INVOICES.findIndex(i=>i.id===record.id);
   if(existingIdx>=0) INVOICES[existingIdx] = record; else INVOICES.push(record);
   currentId = record.id;
-  await persistInvoices();
+  if(!persistInvoices()){ INVOICES = sebelum; return; }
+  dirty = false;
+  renderPreview();
   renderHistory();
   showToast('Invoice ' + record.nomor + ' tersimpan.');
 }
 document.getElementById('btnSave').addEventListener('click', saveInvoice);
-document.getElementById('btnNew').addEventListener('click', ()=>{ resetForm(); showToast('Invoice baru dibuat.'); });
+document.getElementById('btnNew').addEventListener('click', ()=>{ if(!bolehBuang()) return; resetForm(); showToast('Invoice baru dibuat.'); });
 
 function renderHistory(){
   const wrap = document.getElementById('historyList');
@@ -980,7 +1028,7 @@ function renderHistory(){
     <div class="history-item">
       <div class="history-main" onclick="loadInvoiceToForm('${inv.id}')">
         <div class="history-nomor">${escapeHtml(inv.nomor)} <span class="pill ${statusMap[inv.status]||'belum'}" style="margin-left:6px;">${labelMap[inv.status]||'Belum lunas'}</span></div>
-        <div class="history-meta">${fmtDate(inv.tanggal)} &middot; ${escapeHtml(inv.supplier.nama)||'Tanpa nama supplier'}</div>
+        <div class="history-meta">${fmtDate(inv.tanggal)} &middot; ${escapeHtml(inv.supplier.nama)||'Tanpa nama pelanggan'}</div>
       </div>
       <div style="display:flex;align-items:center;gap:10px;">
         <div class="history-total">${fmtRp(inv.total)}</div>
@@ -992,25 +1040,17 @@ function renderHistory(){
 /* ---------- PDF & PRINT ---------- */
 document.getElementById('btnPrint').addEventListener('click', ()=> window.print());
 
-// Otomatis mengecilkan invoice supaya selalu muat dalam 1 halaman saat dicetak
-function fitInvoiceToOnePage(){
-  const node = document.getElementById('invoicePreview');
-  if(!node) return;
-  node.style.transform = 'none';
-  const pageHeightMm = 297 - 16; // A4 tinggi dikurangi margin atas+bawah (@page margin 8mm)
-  const pageHeightPx = pageHeightMm * 96 / 25.4; // konversi mm ke px (96dpi)
-  const contentHeightPx = node.scrollHeight;
-  if(contentHeightPx > pageHeightPx){
-    const scale = pageHeightPx / contentHeightPx;
-    node.style.transform = 'scale(' + scale + ')';
-  }
-}
-function resetInvoiceScale(){
-  const node = document.getElementById('invoicePreview');
-  if(node) node.style.transform = 'none';
-}
-window.addEventListener('beforeprint', fitInvoiceToOnePage);
-window.addEventListener('afterprint', resetInvoiceScale);
+// Cetak memakai salinan invoice agar tidak bergeser atau menambah halaman kosong
+window.addEventListener('beforeprint', ()=>{
+  document.getElementById('printArea')?.remove();
+  const area = document.createElement('div');
+  area.id = 'printArea';
+  area.appendChild(document.getElementById('invoicePreview').cloneNode(true));
+  document.body.appendChild(area);
+  const maks = 281*96/25.4, tinggi = area.scrollHeight;
+  if(tinggi > maks) area.firstChild.style.zoom = maks/tinggi;
+});
+window.addEventListener('afterprint', ()=> document.getElementById('printArea')?.remove());
 
 document.getElementById('btnDownloadPdf').addEventListener('click', async ()=>{
   const btn = document.getElementById('btnDownloadPdf');
@@ -1020,7 +1060,8 @@ document.getElementById('btnDownloadPdf').addEventListener('click', async ()=>{
   btn.innerHTML = '<span>Membuat PDF…</span>';
   try{
     const node = document.getElementById('invoicePreview');
-    const canvas = await html2canvas(node, { scale:2, backgroundColor:'#ffffff', useCORS:true });
+    const canvas = await html2canvas(node, { scale:2, backgroundColor:'#ffffff', useCORS:true, windowWidth:1200,
+      onclone: doc => { doc.querySelectorAll('.panel').forEach(e=>e.style.animation='none'); doc.getElementById('invoicePreview').style.width='794px'; } });
     const imgData = canvas.toDataURL('image/png');
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF('p','mm','a4');
@@ -1045,13 +1086,130 @@ document.getElementById('btnDownloadPdf').addEventListener('click', async ()=>{
   }
 });
 
+/* ---------- STRUK THERMAL (RawBT) ---------- */
+function buatStruk(d, W){
+  const bersih = t => String(t||'').replace(/[–—]/g,'-').normalize('NFKD').replace(/[^\x20-\x7E\n]/g,'');
+  const bungkus = t => bersih(t).split('\n').flatMap(b => b.match(new RegExp('.{1,'+W+'}(\\s|$)|.{1,'+W+'}','g')) || []).map(x=>x.trim()+'\n').join('');
+  const kolom = (k,v) => { k=bersih(k); v=bersih(v); return k.length+v.length < W ? k+' '.repeat(W-k.length-v.length)+v+'\n' : bungkus(k)+v.padStart(W)+'\n'; };
+  const garis = '-'.repeat(W)+'\n', tengah='\x1Ba\x01', kiri='\x1Ba\x00', tebal='\x1BE\x01', biasa='\x1BE\x00';
+  let o = '\x1B@' + tengah + tebal + bungkus(d.pembeli.nama||'Ibadilah Coffee') + biasa + bungkus(d.pembeli.alamat) + bungkus(d.pembeli.kontak) + kiri + garis;
+  o += bungkus('No: '+d.nomor) + bungkus('Tgl: '+fmtDate(d.tanggal)) + bungkus('Kepada: '+(d.supplier.nama||'Pelanggan')) + garis;
+  d.items.filter(i=>i.nama).forEach(i=>{
+    o += bungkus(i.nama) + kolom(fmtQty(i.jumlah)+' '+i.satuan+' x '+fmtRp(i.harga), fmtRp(i.jumlah*i.harga));
+  });
+  o += garis + kolom('Subtotal', fmtRp(d.subtotal));
+  if(d.diskon) o += kolom('Diskon', '-'+fmtRp(d.diskon));
+  if(d.biayaLain) o += kolom('Biaya lain', fmtRp(d.biayaLain));
+  o += tebal + kolom('TOTAL', fmtRp(d.total)) + biasa;
+  if(d.status==='sebagian') o += kolom('Dibayar', fmtRp(d.dibayar)) + kolom('Sisa', fmtRp(d.sisa));
+  o += kolom('Status', LABEL[d.status]) + kolom('Pembayaran', d.metode);
+  if(d.metode==='Transfer') o += bungkus([d.rekening.bank, d.rekening.nomor, 'a.n. '+d.rekening.nama].join('\n'));
+  if(d.catatan) o += garis + bungkus('Catatan: '+d.catatan);
+  const q = bacaQris();
+  if(q && d.sisa>0 && d.sisa<=10000000){
+    o += garis + tengah + 'Scan QRIS untuk membayar\n' + tebal + fmtRp(d.sisa) + biasa + '\n' + qrRaster(qrisNominal(q, d.sisa), W===32?384:480) + kiri;
+  }
+  return o + garis + tengah + 'Terima kasih\n' + kiri + '\x1Bd\x04';
+}
+const kertas = document.getElementById('fKertas');
+try{ kertas.value = localStorage.getItem('ibadilah_kertas') || '32'; }catch(e){}
+kertas.addEventListener('change', ()=>{ try{ localStorage.setItem('ibadilah_kertas', kertas.value); }catch(e){} });
+document.getElementById('btnRawbt').addEventListener('click', ()=>{
+  const d = renderPreview();
+  if(!d.items.some(i=>i.nama)){ showToast('Tambahkan minimal satu barang.'); return; }
+  if(!/Android/i.test(navigator.userAgent)){ showToast('RawBT hanya bisa dipakai di HP/tablet Android.'); return; }
+  if(d.sisa>0){
+    if(!bacaQris() && !confirm('QRIS belum dipasang. Cetak struk tanpa QR?')) return;
+    if(d.sisa>10000000 && !confirm('Tagihan di atas batas QRIS Rp 10.000.000. Cetak tanpa QR?')) return;
+  }
+  location.href = 'intent:base64,' + btoa(buatStruk(d, +kertas.value)) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+});
+
+/* ---------- QRIS NOMINAL OTOMATIS ---------- */
+const QRIS_KEY='ibadilah_qris';
+function crc16(t){
+  let c=0xFFFF;
+  for(const ch of t){ c^=ch.charCodeAt(0)<<8; for(let i=0;i<8;i++) c=(c&0x8000?(c<<1)^0x1021:c<<1)&0xFFFF; }
+  return c.toString(16).toUpperCase().padStart(4,'0');
+}
+function qrisSah(q){ return q.startsWith('000201') && q.slice(-8,-4)==='6304' && crc16(q.slice(0,-4))===q.slice(-4).toUpperCase(); }
+function qrisNominal(q, nominal){
+  const tags=[]; let i=0;
+  while(i<q.length){ const id=q.slice(i,i+2), len=+q.substr(i+2,2); tags.push([id,q.substr(i+4,len)]); i+=4+len; }
+  const isi=tags.filter(([id])=>!['54','55','56','57','63'].includes(id));
+  isi.find(t=>t[0]==='01')[1]='12';
+  isi.splice(isi.findIndex(t=>t[0]==='58'),0,['54',String(Math.round(nominal))]);
+  const out=isi.map(([id,v])=>id+String(v.length).padStart(2,'0')+v).join('')+'6304';
+  return out+crc16(out);
+}
+// QR dikirim sebagai gambar raster (GS v 0)
+function qrRaster(data, maxDot){
+  const qr=qrcode(0,'M'); qr.addData(data); qr.make();
+  const n=qr.getModuleCount()+8, k=Math.floor(maxDot/n), lebar=Math.ceil(n*k/8), tinggi=n*k;
+  let o='\x1Dv0\x00'+String.fromCharCode(lebar&255, lebar>>8, tinggi&255, tinggi>>8);
+  for(let y=0;y<tinggi;y++) for(let b=0;b<lebar;b++){
+    let byte=0;
+    for(let bit=0;bit<8;bit++){
+      const r=Math.floor(y/k)-4, c=Math.floor((b*8+bit)/k)-4;
+      if(r>=0 && c>=0 && r<n-8 && c<n-8 && qr.isDark(r,c)) byte|=128>>bit;
+    }
+    o+=String.fromCharCode(byte);
+  }
+  return o;
+}
+function bacaQris(){ try{ return localStorage.getItem(QRIS_KEY)||''; }catch(e){ return ''; } }
+document.getElementById('btnQris').addEventListener('click', ()=> document.getElementById('fQris').click());
+document.getElementById('fQris').addEventListener('change', async e=>{
+  try{
+    const img=await createImageBitmap(e.target.files[0]);
+    const k=Math.min(1, 1200/Math.max(img.width,img.height));
+    const cv=document.createElement('canvas'); cv.width=img.width*k; cv.height=img.height*k;
+    const x=cv.getContext('2d'); x.drawImage(img,0,0,cv.width,cv.height);
+    const hasil=jsQR(x.getImageData(0,0,cv.width,cv.height).data, cv.width, cv.height);
+    if(!hasil || !qrisSah(hasil.data)) throw new Error('bukan QRIS');
+    localStorage.setItem(QRIS_KEY, hasil.data);
+    const nama=(hasil.data.match(/5802ID59(\d\d)/)||[]);
+    showToast('QRIS terpasang' + (nama[1] ? ': '+hasil.data.substr(nama.index+10, +nama[1]) : '.'));
+  }catch(err){ showToast('QRIS tidak terbaca. Potong gambar di sekitar kode QR, lalu coba lagi.'); }
+  e.target.value='';
+});
+
+/* ---------- BACKUP ---------- */
+document.getElementById('btnExport').addEventListener('click', ()=>{
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(INVOICES)], {type:'application/json'}));
+  a.download = 'backup-invoice-'+todayStr()+'.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+});
+document.getElementById('btnImport').addEventListener('click', ()=> document.getElementById('fImport').click());
+document.getElementById('fImport').addEventListener('change', async e=>{
+  try{
+    const data = JSON.parse(await e.target.files[0].text());
+    const sah = data.filter(i=>/^[a-z0-9]+$/i.test(i.id) && i.pembeli && i.supplier && Array.isArray(i.items));
+    if(!sah.length) throw new Error('kosong');
+    const map = new Map(INVOICES.map(i=>[i.id,i]));
+    sah.forEach(i=>{ if(!map.has(i.id)) map.set(i.id,i); });
+    const tambah = map.size - INVOICES.length;
+    INVOICES = [...map.values()];
+    if(persistInvoices()){ renderHistory(); showToast(tambah+' invoice dipulihkan.'); }
+  }catch(err){ showToast('File backup tidak bisa dibaca.'); }
+  e.target.value = '';
+});
+
 /* ---------- INIT ---------- */
 (async function init(){
   const d = new Date();
   document.getElementById('todayTag').textContent = d.toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
   await loadInvoices();
   renderHistory();
+  let draf = null;
+  try{ draf = JSON.parse(localStorage.getItem(DRAFT_KEY)); }catch(e){}
   resetForm();
+  if(draf && draf.dirty){
+    try{ fillForm(draf); dirty = true; showToast('Draf terakhir dipulihkan.'); }catch(e){ resetForm(); }
+  }
+  ready = true;
 })();
 </script>
 </body>
