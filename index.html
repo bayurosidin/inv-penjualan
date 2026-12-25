@@ -425,7 +425,7 @@
     <button class="btn secondary" id="btnPrint">Cetak</button>
     <button class="btn secondary" id="btnSave">Simpan invoice</button>
     <button class="btn secondary" id="btnNew">Invoice baru</button>
-    <button class="btn rust" id="btnRawbt">Cetak struk (RawBT)</button>
+    <button class="btn rust" id="btnRawbt">Cetak struk</button>
     <select id="fKertas" aria-label="Lebar kertas struk" style="width:auto"><option value="32">Kertas 58 mm</option><option value="48">Kertas 80 mm</option></select>
     <button class="btn secondary" id="btnQris">Pasang QRIS</button>
     <input type="file" id="fQris" accept="image/*" hidden>
@@ -1111,18 +1111,66 @@ function buatStruk(d, W){
   }
   return o + garis + tengah + 'Terima kasih\n' + kiri + '\x1Bd\x04';
 }
+// iPhone: struk digambar ke PNG lalu dikirim ke Thermer lewat menu Bagikan
+function strukKeGambar(s, W){
+  const lebar = W===32 ? 384 : 576, ukuran = Math.floor(lebar/W/0.61*10)/10, baris = Math.ceil(ukuran*1.35);
+  const ops=[]; let i=0, teks='', rata=0, tebal=0, y=8;
+  while(i<s.length){
+    if(s[i]==='\x1B'){
+      const c=s[i+1], n=s.charCodeAt(i+2);
+      if(c==='@'){ i+=2; continue; }
+      if(c==='a') rata=n; else if(c==='E') tebal=n; else if(c==='d') y+=n*baris;
+      i+=3;
+    } else if(s[i]==='\x1D' && s[i+1]==='v'){
+      const w=s.charCodeAt(i+4), h=s.charCodeAt(i+6)+256*s.charCodeAt(i+7);
+      ops.push({y, w, h, data:s.substr(i+8, w*h)}); y+=h; i+=8+w*h;
+    } else if(s[i]==='\n'){ ops.push({y, teks, rata, tebal}); teks=''; y+=baris; i++; }
+    else teks+=s[i++];
+  }
+  const cv=document.createElement('canvas'); cv.width=lebar; cv.height=y+16;
+  const x=cv.getContext('2d');
+  x.fillStyle='#fff'; x.fillRect(0,0,cv.width,cv.height);
+  x.fillStyle='#000'; x.textBaseline='top';
+  ops.forEach(o=>{
+    if(o.data){
+      const kiri=Math.floor((lebar-o.w*8)/2);
+      for(let r=0;r<o.h;r++) for(let c=0;c<o.w*8;c++)
+        if(o.data.charCodeAt(r*o.w+(c>>3)) & (128>>(c%8))) x.fillRect(kiri+c, o.y+r, 1, 1);
+    } else {
+      x.font=(o.tebal?'bold ':'')+ukuran+'px Menlo, Courier, monospace';
+      x.textAlign=o.rata===1?'center':'left';
+      x.fillText(o.teks, o.rata===1?lebar/2:0, o.y, lebar);
+    }
+  });
+  return cv;
+}
+async function bagikanStruk(cv, nama){
+  const biner=atob(cv.toDataURL('image/png').split(',')[1]);
+  const file=new File([Uint8Array.from(biner, c=>c.charCodeAt(0))], nama, {type:'image/png'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file]}); }
+    catch(e){ if(e.name!=='AbortError') showToast('Menu Bagikan gagal terbuka. Tekan Cetak struk sekali lagi.'); }
+  } else {
+    const a=document.createElement('a'); a.href=cv.toDataURL('image/png'); a.download=nama; a.click();
+    showToast('Gambar struk diunduh. Buka lalu bagikan ke Thermer.');
+  }
+}
 const kertas = document.getElementById('fKertas');
 try{ kertas.value = localStorage.getItem('ibadilah_kertas') || '32'; }catch(e){}
 kertas.addEventListener('change', ()=>{ try{ localStorage.setItem('ibadilah_kertas', kertas.value); }catch(e){} });
 document.getElementById('btnRawbt').addEventListener('click', ()=>{
   const d = renderPreview();
   if(!d.items.some(i=>i.nama)){ showToast('Tambahkan minimal satu barang.'); return; }
-  if(!/Android/i.test(navigator.userAgent)){ showToast('RawBT hanya bisa dipakai di HP/tablet Android.'); return; }
   if(d.sisa>0){
     if(!bacaQris() && !confirm('QRIS belum dipasang. Cetak struk tanpa QR?')) return;
     if(d.sisa>10000000 && !confirm('Tagihan di atas batas QRIS Rp 10.000.000. Cetak tanpa QR?')) return;
   }
-  location.href = 'intent:base64,' + btoa(buatStruk(d, +kertas.value)) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+  const struk = buatStruk(d, +kertas.value);
+  if(/Android/i.test(navigator.userAgent)){
+    location.href = 'intent:base64,' + btoa(struk) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+  } else {
+    bagikanStruk(strukKeGambar(struk, +kertas.value), 'Struk-' + d.nomor.replace(/[^\w-]/g,'_') + '.png');
+  }
 });
 
 /* ---------- QRIS NOMINAL OTOMATIS ---------- */
